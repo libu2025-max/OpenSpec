@@ -125,5 +125,30 @@ describe('ViewCommand', () => {
       'gamma-change'
     ]);
   });
-});
 
+  it('shows nested specs by slash-separated id', async () => {
+    const specDir = path.join(tempDir, 'openspec', 'specs', 'ftl', 'mapping', 'cache');
+    await fs.mkdir(specDir, { recursive: true });
+    await fs.writeFile(
+      path.join(specDir, 'spec.md'),
+      `## Purpose
+This cache mapping specification is long enough for dashboard display.
+
+## Requirements
+
+### Requirement: Cache SHALL retain mappings
+The cache SHALL retain mappings across clean restarts.
+
+#### Scenario: Clean restart
+- **WHEN** the module restarts cleanly
+- **THEN** mappings remain available`
+    );
+
+    const viewCommand = new ViewCommand();
+    await viewCommand.execute(tempDir);
+
+    const output = logOutput.map(stripAnsi).join('\n');
+    expect(output).toContain('Specifications');
+    expect(output).toContain('ftl/mapping/cache');
+  });
+});

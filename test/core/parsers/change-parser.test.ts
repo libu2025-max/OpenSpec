@@ -49,4 +49,23 @@ describe('ChangeParser', () => {
       expect(change.deltas[0].requirement).toBeDefined();
     });
   });
+
+  it('parses nested delta spec ids', async () => {
+    await withTempDir(async (dir) => {
+      const changeDir = dir;
+      const specsDir = path.join(changeDir, 'specs', 'ftl', 'mapping', 'cache');
+      await fs.mkdir(specsDir, { recursive: true });
+
+      const content = `# Test Change\n\n## Why\nWe need it because reasons that are sufficiently long.\n\n## What Changes\n- **ftl/mapping/cache:** Add cache behavior`;
+      const deltaSpec = `# Delta for Cache\n\n## ADDED Requirements\n\n### Requirement: Cache SHALL persist mappings\nCache SHALL persist hot mappings across clean shutdowns.\n\n#### Scenario: clean shutdown\n- **GIVEN** cached mappings\n- **WHEN** shutdown completes\n- **THEN** mappings are persisted`;
+
+      await fs.writeFile(path.join(specsDir, 'spec.md'), deltaSpec, 'utf8');
+
+      const parser = new ChangeParser(content, changeDir);
+      const change = await parser.parseChangeWithDeltas('test-change');
+
+      expect(change.deltas).toHaveLength(1);
+      expect(change.deltas[0].spec).toBe('ftl/mapping/cache');
+    });
+  });
 });

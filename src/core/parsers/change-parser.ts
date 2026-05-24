@@ -2,6 +2,7 @@ import { MarkdownParser, Section } from './markdown-parser.js';
 import { Change, Delta, DeltaOperation, Requirement } from '../schemas/index.js';
 import path from 'path';
 import { promises as fs } from 'fs';
+import { findSpecFiles } from '../../utils/spec-paths.js';
 
 interface DeltaSection {
   operation: DeltaOperation;
@@ -56,22 +57,12 @@ export class ChangeParser extends MarkdownParser {
     const deltas: Delta[] = [];
     
     try {
-      const specDirs = await fs.readdir(specsDir, { withFileTypes: true });
-      
-      for (const dir of specDirs) {
-        if (!dir.isDirectory()) continue;
-        
-        const specName = dir.name;
-        const specFile = path.join(specsDir, specName, 'spec.md');
-        
-        try {
-          const content = await fs.readFile(specFile, 'utf-8');
-          const specDeltas = this.parseSpecDeltas(specName, content);
-          deltas.push(...specDeltas);
-        } catch (error) {
-          // Spec file might not exist, which is okay
-          continue;
-        }
+      const specFiles = await findSpecFiles(specsDir);
+
+      for (const { id: specName, path: specFile } of specFiles) {
+        const content = await fs.readFile(specFile, 'utf-8');
+        const specDeltas = this.parseSpecDeltas(specName, content);
+        deltas.push(...specDeltas);
       }
     } catch (error) {
       // Specs directory might not exist, which is okay

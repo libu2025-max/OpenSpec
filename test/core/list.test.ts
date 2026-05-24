@@ -1,8 +1,13 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { promises as fs } from 'fs';
 import path from 'path';
 import os from 'os';
 import { ListCommand } from '../../src/core/list.js';
+import { select } from '@inquirer/prompts';
+
+vi.mock('@inquirer/prompts', () => ({
+  select: vi.fn(),
+}));
 
 describe('ListCommand', () => {
   let tempDir: string;
@@ -25,6 +30,7 @@ describe('ListCommand', () => {
   afterEach(async () => {
     // Restore console.log
     console.log = originalLog;
+    vi.clearAllMocks();
 
     // Clean up temp directory
     await fs.rm(tempDir, { recursive: true, force: true });
@@ -160,6 +166,94 @@ Regular text that should be ignored
       expect(logOutput.some(line => line.includes('completed') && line.includes('✓ Complete'))).toBe(true);
       expect(logOutput.some(line => line.includes('partial') && line.includes('1/3 tasks'))).toBe(true);
       expect(logOutput.some(line => line.includes('no-tasks') && line.includes('No tasks'))).toBe(true);
+    });
+
+    it('should list nested specs by slash-separated id', async () => {
+      const specDir = path.join(tempDir, 'openspec', 'specs', 'ftl', 'mapping', 'cache');
+      await fs.mkdir(specDir, { recursive: true });
+      await fs.writeFile(
+        path.join(specDir, 'spec.md'),
+        `## Purpose
+This cache mapping specification is long enough for validation-oriented list output.
+
+## Requirements
+
+### Requirement: Cache SHALL retain mappings
+The cache SHALL retain mappings across clean restarts.
+
+#### Scenario: Clean restart
+- **WHEN** the module restarts cleanly
+- **THEN** mappings remain available`
+      );
+
+      const listCommand = new ListCommand();
+      await listCommand.execute(tempDir, 'specs');
+
+      expect(logOutput).toContain('Specs:');
+      expect(logOutput.some(line => line.includes('ftl/mapping/cache') && line.includes('requirements 1'))).toBe(true);
+    });
+
+    it('should interactively select specs and show nested spec content', async () => {
+      const mockSelect = vi.mocked(select);
+      mockSelect.mockImplementation(async (config: any) => {
+        if (config.message === 'What would you like to list?') {
+          return 'specs';
+        }
+        if (config.message === 'Select a spec area') {
+          return config.choices.find((choice: any) => choice.name === 'ftl/')!.value;
+        }
+        if (config.message === 'Select under ftl') {
+          return config.choices.find((choice: any) => choice.name === 'mapping/')!.value;
+        }
+        if (config.message === 'Select under ftl/mapping') {
+          return config.choices.find((choice: any) => choice.name === 'cache (1 requirements)')!.value;
+        }
+        throw new Error(`Unexpected prompt: ${config.message}`);
+      });
+
+      const specDir = path.join(tempDir, 'openspec', 'specs', 'ftl', 'mapping', 'cache');
+      await fs.mkdir(specDir, { recursive: true });
+      await fs.writeFile(
+        path.join(specDir, 'spec.md'),
+        `## Purpose
+This cache mapping specification is shown by the interactive list flow.
+
+## Requirements
+
+### Requirement: Cache SHALL retain mappings
+The cache SHALL retain mappings across clean restarts.
+
+#### Scenario: Clean restart
+- **WHEN** the module restarts cleanly
+- **THEN** mappings remain available`
+      );
+
+      const listCommand = new ListCommand();
+      await listCommand.executeInteractive(tempDir);
+
+      expect(mockSelect).toHaveBeenNthCalledWith(1, expect.objectContaining({
+        message: 'What would you like to list?',
+      }));
+      expect(mockSelect).toHaveBeenNthCalledWith(2, expect.objectContaining({
+        message: 'Select a spec area',
+        choices: expect.arrayContaining([
+          expect.objectContaining({ name: 'ftl/' }),
+        ]),
+      }));
+      expect(mockSelect).toHaveBeenNthCalledWith(3, expect.objectContaining({
+        message: 'Select under ftl',
+        choices: expect.arrayContaining([
+          expect.objectContaining({ name: 'mapping/' }),
+        ]),
+      }));
+      expect(mockSelect).toHaveBeenNthCalledWith(4, expect.objectContaining({
+        message: 'Select under ftl/mapping',
+        choices: expect.arrayContaining([
+          expect.objectContaining({ name: 'cache (1 requirements)' }),
+        ]),
+      }));
+      expect(logOutput.join('\n')).toContain('## Purpose');
+      expect(logOutput.join('\n')).toContain('Cache SHALL retain mappings');
     });
   });
 });

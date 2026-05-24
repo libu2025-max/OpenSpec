@@ -1,9 +1,8 @@
 import { promises as fs } from 'fs';
 import path from 'path';
 import { getTaskProgressForChange, formatTaskStatus } from '../utils/task-progress.js';
-import { readFileSync } from 'fs';
-import { join } from 'path';
 import { MarkdownParser } from './parsers/markdown-parser.js';
+import { findSpecFiles } from '../utils/spec-paths.js';
 
 interface ChangeInfo {
   name: string;
@@ -16,6 +15,19 @@ interface ListOptions {
   sort?: 'recent' | 'name';
   json?: boolean;
 }
+
+type SpecInfo = { id: string; path: string; requirementCount: number };
+type SpecTreeNode = {
+  name: string;
+  id: string;
+  children: Map<string, SpecTreeNode>;
+  spec?: SpecInfo;
+};
+
+type SpecBrowserChoice =
+  | { type: 'dir'; node: SpecTreeNode }
+  | { type: 'spec'; spec: SpecInfo }
+  | { type: 'back' };
 
 /**
  * Get the most recent modification time of any file in a directory (recursive).
@@ -75,6 +87,36 @@ function formatRelativeTime(date: Date): string {
 }
 
 export class ListCommand {
+  async executeInteractive(targetPath: string = '.', options: Pick<ListOptions, 'sort'> = {}): Promise<void> {
+    const { select } = await import('@inquirer/prompts');
+    const mode = await select<'changes' | 'specs'>({
+      message: 'What would you like to list?',
+      choices: [
+        { name: 'Changes', value: 'changes' },
+        { name: 'Specs', value: 'specs' },
+      ],
+    });
+
+    if (mode === 'changes') {
+      await this.execute(targetPath, 'changes', options);
+      return;
+    }
+
+    const specs = await this.getSpecs(targetPath);
+    if (specs.length === 0) {
+      console.log('No specs found.');
+      return;
+    }
+
+    const selected = await this.selectSpecFromTree(specs, select);
+    if (!selected) {
+      return;
+    }
+
+    const content = await fs.readFile(selected.path, 'utf-8');
+    console.log(content);
+  }
+
   async execute(targetPath: string = '.', mode: 'changes' | 'specs' = 'changes', options: ListOptions = {}): Promise<void> {
     const { sort = 'recent', json = false } = options;
 
@@ -151,44 +193,147 @@ export class ListCommand {
       return;
     }
 
-    // specs mode
+    const specs = await this.getSpecs(targetPath);
+    if (specs.length === 0) {
+      console.log('No specs found.');
+      return;
+    }
+
+    const specSummaries = specs.map(({ id, requirementCount }) => ({ id, requirementCount }));
+    if (json) {
+      console.log(JSON.stringify({ specs: specSummaries }, null, 2));
+      return;
+    }
+
+    console.log('Specs:');
+    const padding = '  ';
+    const nameWidth = Math.max(...specSummaries.map(s => s.id.length));
+    for (const spec of specSummaries) {
+      const padded = spec.id.padEnd(nameWidth);
+      console.log(`${padding}${padded}     requirements ${spec.requirementCount}`);
+    }
+  }
+
+  private async getSpecs(targetPath: string): Promise<SpecInfo[]> {
     const specsDir = path.join(targetPath, 'openspec', 'specs');
     try {
       await fs.access(specsDir);
     } catch {
-      console.log('No specs found.');
-      return;
+      return [];
     }
 
-    const entries = await fs.readdir(specsDir, { withFileTypes: true });
-    const specDirs = entries.filter(e => e.isDirectory()).map(e => e.name);
-    if (specDirs.length === 0) {
-      console.log('No specs found.');
-      return;
-    }
-
-    type SpecInfo = { id: string; requirementCount: number };
+    const specFiles = await findSpecFiles(specsDir);
     const specs: SpecInfo[] = [];
-    for (const id of specDirs) {
-      const specPath = join(specsDir, id, 'spec.md');
+    for (const { id, path: specPath } of specFiles) {
       try {
-        const content = readFileSync(specPath, 'utf-8');
+        const content = await fs.readFile(specPath, 'utf-8');
         const parser = new MarkdownParser(content);
         const spec = parser.parseSpec(id);
-        specs.push({ id, requirementCount: spec.requirements.length });
+        specs.push({ id, path: specPath, requirementCount: spec.requirements.length });
       } catch {
         // If spec cannot be read or parsed, include with 0 count
-        specs.push({ id, requirementCount: 0 });
+        specs.push({ id, path: specPath, requirementCount: 0 });
       }
     }
 
     specs.sort((a, b) => a.id.localeCompare(b.id));
-    console.log('Specs:');
-    const padding = '  ';
-    const nameWidth = Math.max(...specs.map(s => s.id.length));
-    for (const spec of specs) {
-      const padded = spec.id.padEnd(nameWidth);
-      console.log(`${padding}${padded}     requirements ${spec.requirementCount}`);
+    return specs;
+  }
+
+  private async selectSpecFromTree(
+    specs: SpecInfo[],
+    select: <T>(config: { message: string; choices: Array<{ name: string; value: T }> }) => Promise<T>
+  ): Promise<SpecInfo | undefined> {
+    const root = this.buildSpecTree(specs);
+    let current = root;
+    const stack: SpecTreeNode[] = [];
+
+    while (true) {
+      const choices = this.getSpecTreeChoices(current, stack.length > 0);
+      if (choices.length === 0) {
+        return undefined;
+      }
+
+      const picked = await select<SpecBrowserChoice>({
+        message: current.id ? `Select under ${current.id}` : 'Select a spec area',
+        choices,
+      });
+
+      if (picked.type === 'back') {
+        const previous = stack.pop();
+        current = previous ?? root;
+        continue;
+      }
+
+      if (picked.type === 'spec') {
+        return picked.spec;
+      }
+
+      const child = picked.node;
+      if (child.children.size === 0 && child.spec) {
+        return child.spec;
+      }
+
+      stack.push(current);
+      current = child;
     }
+  }
+
+  private getSpecTreeChoices(
+    node: SpecTreeNode,
+    includeBack: boolean
+  ): Array<{ name: string; value: SpecBrowserChoice }> {
+    const choices: Array<{ name: string; value: SpecBrowserChoice }> = [];
+
+    if (node.spec && node.children.size > 0) {
+      choices.push({
+        name: `Show ${node.id} (${node.spec.requirementCount} requirements)`,
+        value: { type: 'spec', spec: node.spec },
+      });
+    }
+
+    const childNodes = [...node.children.values()].sort((a, b) => a.name.localeCompare(b.name));
+    for (const child of childNodes) {
+      const hasChildren = child.children.size > 0;
+      const isLeafSpec = !hasChildren && child.spec;
+      choices.push({
+        name: isLeafSpec
+          ? `${child.name} (${child.spec!.requirementCount} requirements)`
+          : `${child.name}/`,
+        value: isLeafSpec
+          ? { type: 'spec', spec: child.spec! }
+          : { type: 'dir', node: child },
+      });
+    }
+
+    if (includeBack) {
+      choices.push({ name: 'Back', value: { type: 'back' } });
+    }
+
+    return choices;
+  }
+
+  private buildSpecTree(specs: SpecInfo[]): SpecTreeNode {
+    const root: SpecTreeNode = { name: '', id: '', children: new Map() };
+
+    for (const spec of specs) {
+      const parts = spec.id.split('/').filter(Boolean);
+      let current = root;
+      const idParts: string[] = [];
+
+      for (const part of parts) {
+        idParts.push(part);
+        let child = current.children.get(part);
+        if (!child) {
+          child = { name: part, id: idParts.join('/'), children: new Map() };
+          current.children.set(part, child);
+        }
+        current = child;
+      }
+
+      current.spec = spec;
+    }
+
+    return root;
   }
 }

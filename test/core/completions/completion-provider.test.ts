@@ -121,8 +121,11 @@ describe('CompletionProvider', () => {
       await fs.mkdir(path.join(specsDir, 'spec-2'), { recursive: true });
       await fs.writeFile(path.join(specsDir, 'spec-2', 'spec.md'), '# Spec 2');
 
+      await fs.mkdir(path.join(specsDir, 'ftl', 'mapping', 'cache'), { recursive: true });
+      await fs.writeFile(path.join(specsDir, 'ftl', 'mapping', 'cache', 'spec.md'), '# Cache Spec');
+
       const specIds = await provider.getSpecIds();
-      expect(specIds).toEqual(['spec-1', 'spec-2']);
+      expect(specIds).toEqual(['ftl/mapping/cache', 'spec-1', 'spec-2']);
     });
 
     it('should cache results for the TTL duration', async () => {

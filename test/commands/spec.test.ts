@@ -37,6 +37,8 @@ The system SHALL allow users to reset their password
 
     await fs.mkdir(path.join(specsDir, 'auth'), { recursive: true });
     await fs.writeFile(path.join(specsDir, 'auth', 'spec.md'), testSpec);
+    await fs.mkdir(path.join(specsDir, 'ftl', 'mapping', 'cache'), { recursive: true });
+    await fs.writeFile(path.join(specsDir, 'ftl', 'mapping', 'cache', 'spec.md'), testSpec);
     
     const testSpec2 = `## Purpose
 This specification defines the payment processing system.
@@ -85,6 +87,23 @@ The system SHALL process credit card payments securely`;
         expect(json.overview).toContain('test specification');
         expect(json.requirements).toHaveLength(2);
         expect(json.metadata.format).toBe('openspec');
+      } finally {
+        process.chdir(originalCwd);
+      }
+    });
+
+    it('should show nested specs by slash-separated id', () => {
+      const originalCwd = process.cwd();
+      try {
+        process.chdir(testDir);
+        const output = execSync(`node ${openspecBin} spec show ftl/mapping/cache --json`, {
+          encoding: 'utf-8'
+        });
+
+        const json = JSON.parse(output);
+        expect(json.id).toBe('ftl/mapping/cache');
+        expect(json.title).toBe('ftl/mapping/cache');
+        expect(json.requirements).toHaveLength(2);
       } finally {
         process.chdir(originalCwd);
       }
@@ -166,6 +185,7 @@ The system SHALL process credit card payments securely`;
         });
         
         expect(output).toContain('auth');
+        expect(output).toContain('ftl/mapping/cache');
         expect(output).toContain('payment');
         // Default should not include counts or teasers
         expect(output).not.toMatch(/Requirements:\s*\d+/);
@@ -183,8 +203,9 @@ The system SHALL process credit card payments securely`;
         });
         
         const json = JSON.parse(output);
-        expect(json).toHaveLength(2);
+        expect(json).toHaveLength(3);
         expect(json.find((s: any) => s.id === 'auth')).toBeDefined();
+        expect(json.find((s: any) => s.id === 'ftl/mapping/cache')).toBeDefined();
         expect(json.find((s: any) => s.id === 'payment')).toBeDefined();
         expect(json[0].requirementCount).toBeDefined();
       } finally {
@@ -203,6 +224,20 @@ The system SHALL process credit card payments securely`;
         });
         
         expect(output).toContain("Specification 'auth' is valid");
+      } finally {
+        process.chdir(originalCwd);
+      }
+    });
+
+    it('should validate nested specs by slash-separated id', () => {
+      const originalCwd = process.cwd();
+      try {
+        process.chdir(testDir);
+        const output = execSync(`node ${openspecBin} spec validate ftl/mapping/cache`, {
+          encoding: 'utf-8'
+        });
+
+        expect(output).toContain("Specification 'ftl/mapping/cache' is valid");
       } finally {
         process.chdir(originalCwd);
       }

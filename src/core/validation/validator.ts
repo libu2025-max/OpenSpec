@@ -13,6 +13,7 @@ import {
 import { parseDeltaSpec, normalizeRequirementName } from '../parsers/requirement-blocks.js';
 import { findMainSpecStructureIssues } from '../parsers/spec-structure.js';
 import { FileSystemUtils } from '../../utils/file-system.js';
+import { findSpecFiles } from '../../utils/spec-paths.js';
 
 export class Validator {
   private strictMode: boolean;
@@ -120,11 +121,8 @@ export class Validator {
     const emptySectionSpecs: Array<{ path: string; sections: string[] }> = [];
 
     try {
-      const entries = await fs.readdir(specsDir, { withFileTypes: true });
-      for (const entry of entries) {
-        if (!entry.isDirectory()) continue;
-        const specName = entry.name;
-        const specFile = path.join(specsDir, specName, 'spec.md');
+      const specFiles = await findSpecFiles(specsDir);
+      for (const { id: specName, path: specFile } of specFiles) {
         let content: string | undefined;
         try {
           content = await fs.readFile(specFile, 'utf-8');
@@ -372,14 +370,20 @@ export class Validator {
   private extractNameFromPath(filePath: string): string {
     const normalizedPath = FileSystemUtils.toPosixPath(filePath);
     const parts = normalizedPath.split('/');
-    
-    // Look for the directory name after 'specs' or 'changes'
-    for (let i = parts.length - 1; i >= 0; i--) {
-      if (parts[i] === 'specs' || parts[i] === 'changes') {
-        if (i < parts.length - 1) {
-          return parts[i + 1];
-        }
+
+    const specsIndex = parts.lastIndexOf('specs');
+    if (specsIndex >= 0 && specsIndex < parts.length - 1) {
+      const endIndex = parts[parts.length - 1] === 'spec.md' ? parts.length - 1 : specsIndex + 2;
+      const specParts = parts.slice(specsIndex + 1, endIndex).filter(Boolean);
+      if (specParts.length > 0) {
+        return specParts.join('/');
       }
+    }
+
+    // Look for the directory name after 'changes'
+    const changesIndex = parts.lastIndexOf('changes');
+    if (changesIndex >= 0 && changesIndex < parts.length - 1) {
+      return parts[changesIndex + 1];
     }
     
     // Fallback to filename without extension if not in expected structure

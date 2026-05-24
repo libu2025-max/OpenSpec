@@ -9,6 +9,7 @@ import {
   writeUpdatedSpec,
   type SpecUpdate,
 } from './specs-apply.js';
+import { findSpecFiles } from '../utils/spec-paths.js';
 
 /**
  * Recursively copy a directory. Used when fs.rename fails (e.g. EPERM on Windows).
@@ -114,18 +115,16 @@ export class ArchiveCommand {
       const changeSpecsDir = path.join(changeDir, 'specs');
       let hasDeltaSpecs = false;
       try {
-        const candidates = await fs.readdir(changeSpecsDir, { withFileTypes: true });
-        for (const c of candidates) {
-          if (c.isDirectory()) {
-            try {
-              const candidatePath = path.join(changeSpecsDir, c.name, 'spec.md');
-              await fs.access(candidatePath);
-              const content = await fs.readFile(candidatePath, 'utf-8');
-              if (/^##\s+(ADDED|MODIFIED|REMOVED|RENAMED)\s+Requirements/m.test(content)) {
-                hasDeltaSpecs = true;
-                break;
-              }
-            } catch {}
+        const candidates = await findSpecFiles(changeSpecsDir);
+        for (const candidate of candidates) {
+          try {
+            const content = await fs.readFile(candidate.path, 'utf-8');
+            if (/^##\s+(ADDED|MODIFIED|REMOVED|RENAMED)\s+Requirements/m.test(content)) {
+              hasDeltaSpecs = true;
+              break;
+            }
+          } catch {
+            // ignore unreadable candidates here; validation will surface them later if needed
           }
         }
       } catch {}
@@ -204,7 +203,7 @@ export class ArchiveCommand {
         console.log('\nSpecs to update:');
         for (const update of specUpdates) {
           const status = update.exists ? 'update' : 'create';
-          const capability = path.basename(path.dirname(update.target));
+          const capability = update.id;
           console.log(`  ${capability}: ${status}`);
         }
 
@@ -237,7 +236,7 @@ export class ArchiveCommand {
           // All validations passed; pre-validate rebuilt full spec and then write files and display counts
           let totals = { added: 0, modified: 0, removed: 0, renamed: 0 };
           for (const p of prepared) {
-            const specName = path.basename(path.dirname(p.update.target));
+            const specName = p.update.id;
             if (!skipValidation) {
               const report = await new Validator().validateSpecContent(specName, p.rebuilt);
               if (!report.valid) {

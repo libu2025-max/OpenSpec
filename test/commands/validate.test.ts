@@ -30,6 +30,8 @@ describe('top-level validate command', () => {
     ].join('\n');
     await fs.mkdir(path.join(specsDir, 'alpha'), { recursive: true });
     await fs.writeFile(path.join(specsDir, 'alpha', 'spec.md'), specContent, 'utf-8');
+    await fs.mkdir(path.join(specsDir, 'ftl', 'mapping', 'cache'), { recursive: true });
+    await fs.writeFile(path.join(specsDir, 'ftl', 'mapping', 'cache', 'spec.md'), specContent, 'utf-8');
 
     // Create a simple change with bullets (parser supports this)
     const changeContent = `# Test Change\n\n## Why\nBecause reasons that are sufficiently long for validation.\n\n## What Changes\n- **alpha:** Add something`;
@@ -48,6 +50,9 @@ describe('top-level validate command', () => {
     const c1DeltaDir = path.join(changesDir, 'c1', 'specs', 'alpha');
     await fs.mkdir(c1DeltaDir, { recursive: true });
     await fs.writeFile(path.join(c1DeltaDir, 'spec.md'), deltaContent, 'utf-8');
+    const c1NestedDeltaDir = path.join(changesDir, 'c1', 'specs', 'ftl', 'mapping', 'cache');
+    await fs.mkdir(c1NestedDeltaDir, { recursive: true });
+    await fs.writeFile(path.join(c1NestedDeltaDir, 'spec.md'), deltaContent, 'utf-8');
 
     // Duplicate name for ambiguity test
     await fs.mkdir(path.join(changesDir, 'dup'), { recursive: true });
@@ -87,6 +92,15 @@ describe('top-level validate command', () => {
     expect(output).not.toBe('');
     const json = JSON.parse(output);
     expect(json.items.every((i: any) => i.type === 'spec')).toBe(true);
+    expect(json.items.some((i: any) => i.id === 'ftl/mapping/cache')).toBe(true);
+  });
+
+  it('validates nested specs by slash-separated id', async () => {
+    const result = await runCLI(['validate', 'ftl/mapping/cache', '--type', 'spec', '--json'], { cwd: testDir });
+    expect(result.exitCode).toBe(0);
+    const json = JSON.parse(result.stdout.trim());
+    expect(json.items[0].id).toBe('ftl/mapping/cache');
+    expect(json.items[0].valid).toBe(true);
   });
 
   it('errors on ambiguous item names and suggests type override', async () => {

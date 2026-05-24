@@ -127,6 +127,35 @@ Then expected result happens`;
       expect(updatedContent).toContain('#### Scenario: Basic test');
     });
 
+    it('should update nested specs when archiving', async () => {
+      const changeName = 'nested-spec-feature';
+      const changeDir = path.join(tempDir, 'openspec', 'changes', changeName);
+      const changeSpecDir = path.join(changeDir, 'specs', 'ftl', 'mapping', 'cache');
+      await fs.mkdir(changeSpecDir, { recursive: true });
+
+      const specContent = `# Cache Mapping Spec - Changes
+
+## ADDED Requirements
+
+### Requirement: Cache SHALL retain hot mappings
+The cache SHALL retain hot mappings during a clean restart.
+
+#### Scenario: Clean restart
+- **GIVEN** a cache with hot mappings
+- **WHEN** the FTL restarts cleanly
+- **THEN** the mappings remain available`;
+      await fs.writeFile(path.join(changeSpecDir, 'spec.md'), specContent);
+
+      await archiveCommand.execute(changeName, { yes: true, noValidate: true });
+
+      const mainSpecPath = path.join(tempDir, 'openspec', 'specs', 'ftl', 'mapping', 'cache', 'spec.md');
+      const updatedContent = await fs.readFile(mainSpecPath, 'utf-8');
+      expect(updatedContent).toContain('# ftl/mapping/cache Specification');
+      expect(updatedContent).toContain('### Requirement: Cache SHALL retain hot mappings');
+      expect(console.log).toHaveBeenCalledWith(expect.stringContaining('ftl/mapping/cache: create'));
+      expect(console.log).toHaveBeenCalledWith(expect.stringContaining('Applying changes to openspec/specs/ftl/mapping/cache/spec.md:'));
+    });
+
     it('should allow REMOVED requirements when creating new spec file (issue #403)', async () => {
       const changeName = 'new-spec-with-removed';
       const changeDir = path.join(tempDir, 'openspec', 'changes', changeName);

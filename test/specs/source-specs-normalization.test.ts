@@ -7,6 +7,7 @@ import {
   findMainSpecStructureIssues,
   stripFencedCodeBlocksPreservingLines,
 } from '../../src/core/parsers/spec-structure.js';
+import { findSpecFiles } from '../../src/utils/spec-paths.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -17,21 +18,8 @@ const PURPOSE_PLACEHOLDER_PATTERN = /TBD - created by archiving change .*?\. Upd
 const REQUIREMENT_HEADER_PATTERN = /^###\s+Requirement:/gm;
 
 async function getSpecFiles(): Promise<string[]> {
-  const entries = await fs.readdir(specsRoot, { withFileTypes: true });
-  const files: string[] = [];
-
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const specFile = path.join(specsRoot, entry.name, 'spec.md');
-    try {
-      await fs.access(specFile);
-      files.push(specFile);
-    } catch {
-      // Ignore directories without spec.md
-    }
-  }
-
-  return files.sort();
+  const files = await findSpecFiles(specsRoot);
+  return files.map(file => file.path).sort();
 }
 
 describe('source-of-truth specs normalization', () => {
@@ -44,7 +32,7 @@ describe('source-of-truth specs normalization', () => {
       const relativeFile = path.relative(projectRoot, file);
       const structureIssues = findMainSpecStructureIssues(content);
       const parser = new MarkdownParser(content);
-      const spec = parser.parseSpec(path.basename(path.dirname(file)));
+      const spec = parser.parseSpec(path.relative(specsRoot, path.dirname(file)).replace(/\\/g, '/'));
       const rawRequirementCount =
         stripFencedCodeBlocksPreservingLines(content).match(REQUIREMENT_HEADER_PATTERN)?.length ?? 0;
 

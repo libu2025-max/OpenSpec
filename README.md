@@ -157,6 +157,24 @@ openspec update
 
 ## Usage Notes
 
+### Hierarchical Specs
+
+Specs can be organized as nested module paths for large systems:
+
+```text
+openspec/specs/ssd/ftl/mapping/cache/spec.md
+openspec/changes/add-cache-eviction/specs/ssd/ftl/mapping/cache/spec.md
+```
+
+Use the slash-separated path as the spec id:
+
+```bash
+openspec list --specs
+openspec show ssd/ftl/mapping/cache
+openspec validate ssd/ftl/mapping/cache --type spec
+openspec archive add-cache-eviction --yes
+```
+
 **Model selection**: OpenSpec works best with high-reasoning models. We recommend Codex 5.5 and Opus 4.7 for both planning and implementation.
 
 **Context hygiene**: OpenSpec benefits from a clean context window. Clear your context before starting implementation and maintain good context hygiene throughout your session.

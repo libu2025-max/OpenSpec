@@ -590,5 +590,32 @@ The system MUST support mixed case delta headers.
       expect(report.summary.warnings).toBe(0);
       expect(report.summary.info).toBe(0);
     });
+
+    it('should validate nested delta spec paths and report nested issue paths', async () => {
+      const changeDir = path.join(testDir, 'test-change-nested');
+      const specsDir = path.join(changeDir, 'specs', 'ftl', 'mapping', 'cache');
+      await fs.mkdir(specsDir, { recursive: true });
+
+      const deltaSpec = `# Test Spec
+
+## ADDED Requirements
+
+### Requirement: Cache persistence
+The cache persists mappings without the required modal verb.
+
+#### Scenario: Cache warm restart
+**Given** a populated cache
+**When** the module restarts
+**Then** mappings are available`;
+
+      await fs.writeFile(path.join(specsDir, 'spec.md'), deltaSpec);
+
+      const validator = new Validator(true);
+      const report = await validator.validateChangeDeltaSpecs(changeDir);
+
+      expect(report.valid).toBe(false);
+      expect(report.issues.some(i => i.path === 'ftl/mapping/cache/spec.md')).toBe(true);
+      expect(report.issues.some(i => i.message.includes('must contain SHALL or MUST'))).toBe(true);
+    });
   });
 });
